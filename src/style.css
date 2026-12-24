@@ -83,3 +83,19 @@
  .connection{margin-bottom:12px}
 }
 @media(max-width:850px){header{align-items:flex-start;gap:10px;flex-wrap:wrap}.header-actions{justify-content:flex-start}.quick-grid{max-height:45vh}.summary dl{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Device workspace: configuration is not a synonym for telemetry. */
+.device-data-dialog{width:min(850px,calc(100vw - 28px))}
+.data-tabs{display:flex;gap:5px;border-bottom:1px solid #39424e;flex-shrink:0}
+.data-tabs button{display:flex;align-items:center;gap:7px;border:0;border-radius:6px 6px 0 0;background:transparent;color:#aab6c5;padding:10px 14px}
+.data-tabs button.active{background:#283849;color:#eaf3fa;box-shadow:inset 0 -2px #65a8e8}
+.data-toolbar{display:grid;gap:5px;flex-shrink:0}
+.grouped-fields{border:0;display:grid;gap:8px;align-content:start}
+.data-group{border:1px solid #35404c;border-radius:6px;min-width:0}
+.data-group summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;padding:10px 12px;background:#232c36;font-size:13px;font-weight:650}
+.data-group summary::before{content:'▸';color:#aab6c5}.data-group[open] summary::before{content:'▾'}
+.data-group summary .count{margin-left:auto}
+.data-group table{table-layout:fixed}
+.data-group th{position:static;background:#1b222b}
+.data-group th:first-child{width:34%}.data-group th:last-child{width:28%}
+.group-note{padding:8px 12px;margin:0}
+.cell-time{display:block;color:#9eacbb;font-size:11px;margin-top:3px}

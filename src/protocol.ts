@@ -1,3 +1,4 @@
+import type {DeviceGroupId} from './device-data.ts';
 export type Ending = 'CR' | 'LF' | 'CRLF' | 'None';
 export type Mode = 'block' | 'raw';
 export type Card = {id:string; title:string; body:string; notes:string; profile:string; mode:Mode; quick:boolean};
@@ -43,9 +44,9 @@ export function validateCards(data:unknown, preserveIds=false):Card[] {
     const id=preserveIds?c.id as string:crypto.randomUUID();if(!id||ids.has(id))throw new Error('Duplicate or empty card ID');ids.add(id);
     return {id,title:c.title as string,body:c.body as string,notes:c.notes as string,profile:c.profile as string,mode:c.mode as Mode,quick:c.quick};});
 }
-export type Observation={value:string; source:string; receivedAt:string};
+export type Observation={value:string; source:string; receivedAt:string; group?:DeviceGroupId; command?:string};
 export type Observations=Record<string,Observation>;
-export function parseLine(line:string):{fields:Record<string,string>; reboot?:boolean} {
+export function parseLine(line:string):{fields:Record<string,string>; reboot?:boolean;group?:DeviceGroupId} {
   let m:RegExpMatchArray|null;
   if(/\*\*\* Terminal power on/i.test(line))return {fields:{},reboot:true};
   if((m=line.match(/Model:\s*(.*?),\s*SN:\s*(\d+),\s*IMEI:\s*([^,]+),\s*HW:\s*([^,]+),\s*SW:\s*(\S+)/i)))return {fields:{model:m[1],sn:m[2],imei:m[3].trim(),hw:m[4],sw:m[5]}};
@@ -56,11 +57,20 @@ export function parseLine(line:string):{fields:Record<string,string>; reboot?:bo
   if((m=line.match(/sim card PIN state:\s*(\S+)/i)))return {fields:{pinState:m[1]}};
   if((m=line.match(/\b(GSM|GPRS) reg status:\s*(\S+)/i)))return {fields:{[m[1].toLowerCase()+'Registration']:m[2]}};
   if((m=line.match(/System power:\s*(\d+)mV\((\d+)%\),\s*time:\s*(.+)/i)))return {fields:{systemPowerMv:m[1],systemChargePercent:m[2],deviceTime:m[3]}};
-  if(/^(Link|DIN|GPS):/i.test(line)){const fields:Record<string,string>={};for(const piece of line.split(/,\s*(?=[A-Za-z][A-Za-z0-9_]*:)/)){const p=piece.match(/^\s*(\w+):\s*(.+)$/);if(p)fields[p[1]]=p[2];}return {fields};}
+  if((m=line.match(/^edge start:\s*(\d+),\s*new:\s*(\d+),\s*curr:\s*(\d+)\s*$/i)))return {fields:{journalEdgeStart:m[1],journalEdgeNew:m[2],journalEdgeCurrent:m[3]},group:'journal'};
+  if((m=line.match(/^size new:\s*(\d+),\s*curr:\s*(\d+),\s*total:\s*(\d+)\s*$/i)))return {fields:{journalSizeNew:m[1],journalSizeCurrent:m[2],journalSizeTotal:m[3]},group:'journal'};
+  if((m=line.match(/^time start:\s*(.+?),\s*new:\s*(.+?),\s*curr:\s*(.+)$/i)))return {fields:{journalTimeStart:m[1],journalTimeNew:m[2],journalTimeCurrent:m[3]},group:'journal'};
+  if((m=line.match(/\*\*\* Heap total:\s*(\d+),\s*count:\s*(\d+),\s*max:\s*(\d+),\s*used:\s*(\d+),\s*free:\s*(\d+)/i)))return {fields:{heapTotal:m[1],heapCount:m[2],heapMax:m[3],heapUsed:m[4],heapFree:m[5]},group:'system'};
+  if((m=line.match(/\bMAIN: OS:\s*(.+)$/i)))return {fields:{modemOs:m[1]},group:'system'};
+  if((m=line.match(/\bMAIN: main power supply:\s*(.+)$/i)))return {fields:{mainPowerSupply:m[1]},group:'power'};
+  if((m=line.match(/\bMAIN: ignition (on|off)\b/i)))return {fields:{ignition:m[1]},group:'power'};
+  if((m=line.match(/\bPARA: dev \d+ open:\s*(\d+) params,\s*(.+)$/i)))return {fields:{parameterCount:m[1],parameterStorage:m[2]},group:'system'};
+  if((m=line.match(/\bVAR: dev \d+ open:\s*(\d+) variables/i)))return {fields:{variableCount:m[1]},group:'system'};
+  if(/^(Link|DIN|GPS):/i.test(line)){const fields:Record<string,string>={};for(const piece of line.split(/,\s*(?=[A-Za-z][A-Za-z0-9_]*:)/)){const p=piece.match(/^\s*(\w+):\s*(.+)$/);if(p)fields[p[1]]=p[2];}return {fields,group:/^Link:/i.test(line)?'network':/^DIN:/i.test(line)?'power':'location'};}
   return {fields:{}};
 }
 export function mergeObservations(previous:Observations,line:string,receivedAt:string):Observations{
- const r=parseLine(line);if(r.reboot)return {};const next={...previous};for(const [key,value] of Object.entries(r.fields)){let observed=value;if(key==='sn'&&next.sn&&next.sn.value.replace(/^0+(?=\d)/,'')===value.replace(/^0+(?=\d)/,''))observed=next.sn.value.length>value.length?next.sn.value:value; next[key]={value:observed,source:line,receivedAt};}return next;
+ const r=parseLine(line);if(r.reboot)return {};const next={...previous};for(const [key,value] of Object.entries(r.fields)){let observed=value;if(key==='sn'&&next.sn&&next.sn.value.replace(/^0+(?=\d)/,'')===value.replace(/^0+(?=\d)/,''))observed=next.sn.value.length>value.length?next.sn.value:value; next[key]={value:observed,source:line,receivedAt,...(r.group?{group:r.group}:{})};}return next;
 }
 export class LineFramer {
  private pending=''; private decoder=new TextDecoder(); private lastCR=false;
