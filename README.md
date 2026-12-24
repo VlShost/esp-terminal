@@ -1,70 +1,19 @@
-# Getting Started with Create React App
+# Device Studio
+Current application: React + TypeScript + Vite at the repository root. The original CRA terminal is preserved in [legacy/](legacy/README.md); it is not part of the new build.
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+## Local development
+Node.js 22.18 or later:
+```sh
+npm ci
+npm test
+npm run build
+npm run dev
+```
+Open the localhost address in a Web Serial-compatible browser. Connect explicitly and select the port. Nothing is sent on connection. Quick commands insert into the composer; review the preview and press Send. Unknown/modifying commands and raw mode require confirmation.
 
-## Available Scripts
+## Terminal and device data
+Text RX rows follow actual stream line endings (CR/LF/CRLF), not read-buffer boundaries. Unfinished text is visible and completed in place. Hex view retains raw read chunks; log JSON exports both views, bounded to the last 4,000 entries each. The device configuration dialog displays currently observed fields, not a full device dump. It never sends commands automatically. The command library and imported TXT/JSON cards stay in the browser profile; export backups separately.
 
-In the project directory, you can run:
+Observed identity is per session, never a permanent asset identity. Serial number classification is a suggestion only. Compatibility is a generic model/hardware/module/firmware matcher. Rules currently live in identity.ts, including the provisional open-ended R3 range. No firmware writes, automatic recovery, device registry, configuration writes/diffs, paced sequences or production UTrack integration in this milestone. Real firmware, identifiers and private endpoints are not included.
 
-### `npm start`
-
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
-
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
-
-### `npm test`
-
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
-
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+The GitHub Pages workflow builds the root Vite application and deploys only on main; v2-dev builds and tests without deployment.
