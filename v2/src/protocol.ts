@@ -1,0 +1,53 @@
+export type Ending = 'CR' | 'LF' | 'CRLF' | 'None';
+export type Mode = 'block' | 'raw';
+export type Card = {id:string; title:string; body:string; notes:string; profile:string; mode:Mode; quick:boolean};
+export const endings: Record<Ending,string> = {CR:'\r', LF:'\n', CRLF:'\r\n', None:''};
+export function payload(body:string,mode:Mode,ending:Ending):string {
+  if (mode==='raw') return body;
+  const lines=body.split(/\r\n|\r|\n/).filter(s=>s.trim()&&!s.trimStart().startsWith('//'));
+  return lines.length ? lines.join(endings[ending])+endings[ending] : '';
+}
+const readOnly=/^(?:getver|getstatus|getgps|getio|jrninfo|getval\s+(?:sn|imei|ccid)|getparam\s+\d+|AT\+CCID|ATI|AT\+CGMI|AT\+CGMM|AT\+CGMR)$/i;
+export function requiresReview(body:string,mode:Mode):boolean {
+  return mode==='raw'||body.split(/\r\n|\r|\n/).filter(s=>s.trim()&&!s.trimStart().startsWith('//')).some(s=>!readOnly.test(s.trim()));
+}
+export function importLegacy(text:string,profile:string,makeId=()=>crypto.randomUUID()):Card[] {
+  return text.split(/\r\n|\r|\n/).reduce<string[][]>((acc,line)=>{if(!line.trim()){if(acc.at(-1)?.length)acc.push([]);}else acc.at(-1)!.push(line);return acc;},[[]]).filter(b=>b.length).map(b=>{
+    const commands=b.filter(s=>!s.trimStart().startsWith('//'));
+    const notes=b.filter(s=>s.trimStart().startsWith('//')).join('\n');
+    return {id:makeId(),title:(commands[0]??notes).slice(0,80),body:b.join('\n'),notes,profile,mode:'block',quick:false};
+  });
+}
+export const defaultCards:Card[]=['getver','getstatus','getio','getgps','jrninfo'].map((body,i)=>({id:'builtin-'+i,title:body,body,notes:'Read command observed in tracker terminal workflows. Verify support on other models.',profile:'R2 / R3',mode:'block',quick:true}));
+export function validateCards(data:unknown, preserveIds=false):Card[] {
+  if(!Array.isArray(data)||data.length>5000)throw new Error('Expected an array of at most 5000 cards');
+  const ids=new Set<string>();
+  return data.map((x:unknown)=>{if(!x||typeof x!=='object')throw new Error('Invalid card');const c=x as Record<string,unknown>;
+    if(!['id','title','body','notes','profile'].every(k=>typeof c[k]==='string')||!['block','raw'].includes(String(c.mode))||typeof c.quick!=='boolean')throw new Error('Invalid card fields');
+    const id=preserveIds?c.id as string:crypto.randomUUID();if(!id||ids.has(id))throw new Error('Duplicate or empty card ID');ids.add(id);
+    return {id,title:c.title as string,body:c.body as string,notes:c.notes as string,profile:c.profile as string,mode:c.mode as Mode,quick:c.quick};});
+}
+export type Observation={value:string; source:string; receivedAt:string};
+export type Observations=Record<string,Observation>;
+export function parseLine(line:string):{fields:Record<string,string>; reboot?:boolean} {
+  let m:RegExpMatchArray|null;
+  if(/\*\*\* Terminal power on/i.test(line))return {fields:{},reboot:true};
+  if((m=line.match(/Model:\s*(.*?),\s*SN:\s*(\d+),\s*IMEI:\s*([^,]+),\s*HW:\s*([^,]+),\s*SW:\s*(\S+)/i)))return {fields:{model:m[1],sn:m[2],imei:m[3].trim(),hw:m[4],sw:m[5]}};
+  if((m=line.match(/\*\*\* Model:\s*"([^"]+)",\s*HW:\s*([^,]+),\s*SW:\s*(\S+)/i)))return {fields:{model:m[1],hw:m[2],sw:m[3]}};
+  if((m=line.match(/\*\*\* IMEI:\s*([^,]+),\s*SN:\s*(\d+)/i)))return {fields:{imei:m[1].trim(),sn:m[2]}};
+  if((m=line.match(/^\s*(sn|imei|ccid):\s*(\d+)\s*$/i)))return {fields:{[m[1].toLowerCase()]:m[2]}};
+  if((m=line.match(/sim card CCID:\s*(\d+)/i)))return {fields:{ccid:m[1]}};
+  if((m=line.match(/sim card PIN state:\s*(\S+)/i)))return {fields:{pinState:m[1]}};
+  if((m=line.match(/\b(GSM|GPRS) reg status:\s*(\S+)/i)))return {fields:{[m[1].toLowerCase()+'Registration']:m[2]}};
+  if((m=line.match(/System power:\s*(\d+)mV\((\d+)%\),\s*time:\s*(.+)/i)))return {fields:{systemPowerMv:m[1],systemChargePercent:m[2],deviceTime:m[3]}};
+  if(/^(Link|DIN|GPS):/i.test(line)){const fields:Record<string,string>={};for(const piece of line.split(/,\s*(?=[A-Za-z][A-Za-z0-9_]*:)/)){const p=piece.match(/^\s*(\w+):\s*(.+)$/);if(p)fields[p[1]]=p[2];}return {fields};}
+  return {fields:{}};
+}
+export function mergeObservations(previous:Observations,line:string,receivedAt:string):Observations{
+ const r=parseLine(line);if(r.reboot)return {};const next={...previous};for(const [key,value] of Object.entries(r.fields)){let observed=value;if(key==='sn'&&next.sn&&next.sn.value.replace(/^0+(?=\d)/,'')===value.replace(/^0+(?=\d)/,''))observed=next.sn.value.length>value.length?next.sn.value:value; next[key]={value:observed,source:line,receivedAt};}return next;
+}
+export class LineFramer {
+ private pending=''; private decoder=new TextDecoder(); private lastCR=false;
+ push(bytes:Uint8Array):string[]{const lines:string[]=[];for(const ch of this.decoder.decode(bytes,{stream:true})){if(ch==='\n'&&this.lastCR){this.lastCR=false;continue;}this.lastCR=ch==='\r';if(ch==='\r'||ch==='\n'){lines.push(this.pending);this.pending='';}else{this.pending+=ch;if(this.pending.length>65536){this.pending='';}}}return lines;}
+}
+export function hex(bytes:Uint8Array):string{return Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join(' ');}
