@@ -16,4 +16,8 @@ Text RX rows follow actual stream line endings (CR/LF/CRLF), not read-buffer bou
 
 Observed identity is per session, never a permanent asset identity. Serial number classification is a suggestion only. Compatibility is a generic model/hardware/module/firmware matcher. Rules currently live in identity.ts, including the provisional open-ended R3 range. Profiles in Device data support local named, model-scoped desired configurations and actual/desired comparison for APN, server address and port. Only explicitly selected values are managed; unread and incompatible values are not matches. Read managed parameters sends only getparam commands, and saved profiles can be exported/imported. There is no profile-driven write, firmware update, automatic recovery, device registry, paced sequence, or production UTrack integration in this milestone. Real firmware, identifiers and private endpoints are not included.
 
-The GitHub Pages workflow builds the root Vite application and deploys only on main; v2-dev builds and tests without deployment.
+## GitHub Pages
+
+The production target is https://vlshost.github.io/esp-terminal/. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** once. The workflow runs tests and builds the root Vite application on both main and v2-dev, and uploads and deploys only the main build using the official Pages actions. A manual run from the Actions tab is also available. The Vite build uses relative asset paths for the repository subpath.
+
+The deployed interface is a static web application; serial access stays on the user's computer. A Web Serial-compatible browser, explicit port permission and a physically connected adapter are still required. Browser-local profiles and command cards created on localhost are stored separately from those on the Pages origin; use the existing JSON export/import to migrate them.
