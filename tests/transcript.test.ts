@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Transcript} from '../src/transcript.ts';
+import {Transcript,cleanLines} from '../src/transcript.ts';
 const b=(text:string)=>new TextEncoder().encode(text);
 test('split echo and response become logical RX lines, raw chunks retained',()=>{
  const t=new Transcript();t.append('TX','a','getstatus\r','67');
@@ -26,4 +26,22 @@ test('snapshot is immutable and clearing removes prior display and evidence',()=
 });
 test('oversized unterminated output is retained in bounded display rows',()=>{
  const t=new Transcript();t.receive(b('x'.repeat(65536)+'y\n'),'1');assert.equal(t.snapshot().lines.map(e=>e.text).join(''),'x'.repeat(65536)+'y');
+});
+test('clean display hides exact command echoes and empty rows; full evidence remains',()=>{
+ const t=new Transcript();const a='2026-01-01T00:00:00.000Z',btime='2026-01-01T00:00:00.015Z';
+ const id=t.startTx(a,'getver\rgetio\r','00',true);t.receive(b('getv'),btime);
+ assert.deepEqual(cleanLines(t.snapshot().lines),[]);
+ t.receive(b('er\r\ngetio\r\ngetver\r\n\r\nModel:example\r\nDIN:1\r'),btime);
+ t.finishTx(id,true);const s=t.snapshot();
+ assert.deepEqual(cleanLines(s.lines).map(e=>e.text),['Model:example','DIN:1']);
+ assert.deepEqual(cleanLines(s.lines,false).map(e=>e.text),['getver','getio','getver','Model:example','DIN:1']);
+ assert.equal(s.lines[0].direction,'TX');assert.equal(s.lines[0].txState,'sent');assert.equal(s.chunks[0].hex,'00');
+});
+test('nonmatching prefix and delayed exact output are retained; failed write is identified',()=>{
+ const t=new Transcript();const a='2026-01-01T00:00:00.000Z';const id=t.startTx(a,'getver\r','00',true);
+ t.receive(b('getversion: 2\r'),'2026-01-01T00:00:00.001Z');
+ t.receive(b('getver\r'),'2026-01-01T00:00:03.000Z');
+ t.finishTx(id,false);
+ assert.deepEqual(cleanLines(t.snapshot().lines).map(e=>e.text),['getversion: 2','getver']);
+ assert.equal(t.snapshot().lines[0].txState,'failed');
 });

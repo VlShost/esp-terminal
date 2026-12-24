@@ -18,7 +18,23 @@ export function importLegacy(text:string,profile:string,makeId=()=>crypto.random
     return {id:makeId(),title:(commands[0]??notes).slice(0,80),body:b.join('\n'),notes,profile,mode:'block',quick:false};
   });
 }
-export const defaultCards:Card[]=['getver','getstatus','getio','getgps','jrninfo'].map((body,i)=>({id:'builtin-'+i,title:body,body,notes:'Read command observed in tracker terminal workflows. Verify support on other models.',profile:'R2 / R3',mode:'block',quick:true}));
+const builtinDefinitions = [
+  ['getver','Device identity','Read model, serial number, IMEI and hardware / software versions.'],
+  ['getstatus','Network status','Read link, GPRS, IP, GSM and roaming status.'],
+  ['getio','I/O and power','Read inputs, outputs and supply / battery measurements.'],
+  ['getgps','GPS status','Read GPS status and navigation fields.'],
+  ['jrninfo','Journal information','Read information about the device journal.'],
+] as const;
+export const defaultCards:Card[]=builtinDefinitions.map(([body,title,notes],i)=>({id:'builtin-'+i,title,body,notes,profile:'R2 / R3',mode:'block',quick:true}));
+defaultCards.push({id:'builtin-diagnostics',title:'Basic diagnostics',body:'getver\ngetstatus\ngetio\ngetgps',notes:'Read identity, network, I/O and GPS as one native command block.',profile:'R2 / R3',mode:'block',quick:true});
+export function upgradeBuiltinCards(cards:Card[]):Card[]{
+ const migrated=cards.map(c=>{const d=defaultCards.find(x=>x.id===c.id&&x.body===c.body);
+   if(!d||c.title!==c.body)return c;
+   return {...c,title:d.title,notes:c.notes==='Read command observed in tracker terminal workflows. Verify support on other models.'?d.notes:c.notes};
+ });
+ if(!migrated.some(c=>c.id==='builtin-diagnostics'))migrated.push({...defaultCards[defaultCards.length-1]});
+ return migrated;
+}
 export function validateCards(data:unknown, preserveIds=false):Card[] {
   if(!Array.isArray(data)||data.length>5000)throw new Error('Expected an array of at most 5000 cards');
   const ids=new Set<string>();

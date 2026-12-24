@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {payload,requiresReview,importLegacy,LineFramer,mergeObservations,parseLine,validateCards} from '../src/protocol.ts';
+import {upgradeBuiltinCards,payload,requiresReview,importLegacy,LineFramer,mergeObservations,parseLine,validateCards} from '../src/protocol.ts';
 import {suggestProfile,compatibilityMatches} from '../src/identity.ts';
 test('block keeps syntax and excludes comment lines',()=>{assert.equal(payload('// note\r\nsetparam 0246 x;getver\n\ngetio','block','CR'),'setparam 0246 x;getver\rgetio\r');assert.equal(payload(' // note','block','CR'),'');});
 test('raw is exact text, no ending',()=>assert.equal(payload('a\r\n//x','raw','CR'),'a\r\n//x'));
@@ -11,3 +11,10 @@ test('status and GPS retain fields, unknown lines ignored',()=>{assert.deepEqual
 test('serial classification is only a suggestion and ambiguity stays unknown',()=>{for(const [n,p] of [['2999',null],['3000','R2'],['4999','R3'],['5000','Validator (model unconfirmed)'],['5999','Validator (model unconfirmed)'],['6000','R3']] as const)assert.equal(suggestProfile(n),p);assert.equal(suggestProfile('1',[{min:0,max:null,profile:'a'},{min:1,max:1,profile:'b'}]),null);});
 test('generic compatibility supports module exceptions without special case',()=>{assert.equal(compatibilityMatches({model:'X',module:'A'},{model:'X'}),'unknown');assert.equal(compatibilityMatches({model:'X',module:'A'},{model:'X',module:'B'}),'mismatch');assert.equal(compatibilityMatches({model:'X',module:'A'},{model:'X',module:'A'}),'match');});
 test('validation does not run imported code or retain arbitrary fields',()=>{assert.throws(()=>validateCards([{}]));const [c]=validateCards([{id:'x',title:'test',body:'getver',notes:'',profile:'',mode:'block',quick:false,script:'alert(1)'}]);assert.equal('script' in c,false);});
+test('built-in migration retains custom titles and adds a deliberate read-only block',()=>{
+ const old=[{id:'builtin-0',title:'getver',body:'getver',notes:'custom',profile:'R2 / R3',mode:'block' as const,quick:true},{id:'builtin-1',title:'My network action',body:'getstatus',notes:'',profile:'',mode:'block' as const,quick:true}];
+ const upgraded=upgradeBuiltinCards(old);
+ assert.equal(upgraded[0].title,'Device identity');assert.equal(upgraded[0].notes,'custom');
+ assert.equal(upgraded[1].title,'My network action');
+ const block=upgraded.find(c=>c.id==='builtin-diagnostics')!;assert.equal(payload(block.body,block.mode,'CR'),'getver\rgetstatus\rgetio\rgetgps\r');assert.equal(requiresReview(block.body,block.mode),false);
+});

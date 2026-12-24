@@ -57,3 +57,29 @@
  .pinned{gap:5px;padding-bottom:8px}
 }
 @media(max-width:550px){.composer-bottom{flex-wrap:wrap}.composer-bottom .preview{flex-basis:100%}}
+/* v0.3: primary controls and clean output stay in the working area. */
+.clean-log .entry{display:block}.clean-log .entry pre{min-height:0;line-height:1.55}
+.summary .bar{margin:0;gap:6px}.summary .status{font-size:12px;padding:5px 9px}
+.serial-summary{font-size:12px;color:#9eacbb;border-bottom:1px solid #303946;padding-bottom:10px}
+.summary-body{display:grid;gap:10px}
+.device-title{display:flex;flex-direction:column;gap:4px}
+.device-title strong{font-size:17px}.device-title span{color:#aab6c5;font-family:ui-monospace,monospace;font-size:13px}
+.summary dl{grid-template-columns:minmax(35px,1fr) minmax(0,1.2fr) minmax(35px,1fr) minmax(0,1.2fr);gap:7px 10px;font-size:12px}
+.summary dd{overflow-wrap:anywhere}
+.quick-panel .bar{margin:0}
+.quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:auto;align-content:start;min-height:0}
+.quick-action{min-width:0}
+.quick-action button{width:100%;height:100%;min-height:39px;text-align:left;white-space:normal;line-height:1.3;background:#24303c}
+.quick-action button:hover:not(:disabled){background:#344b60;border-color:#577696}
+.cards-dialog{width:min(850px,calc(100vw - 28px))}
+.cards-dialog-content .cardlist{max-height:none;min-height:70px;overflow:auto;align-content:start}
+.cards-dialog-content .command-filters{flex-shrink:0}
+.editor-dialog{color:inherit;background:#191e26;padding:0;border:1px solid #455161;border-radius:10px;width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+.editor-dialog .editor{width:100%;border:0;max-height:calc(100dvh - 28px)}
+.editor-dialog::backdrop{background:#06090eab}
+@media(min-width:851px) and (min-height:540px){
+ .right .summary{flex-shrink:0}.right .quick-panel{flex:1;min-height:0;display:flex;flex-direction:column}
+ .quick-grid{flex:1}.summary{padding:12px}.quick-panel{padding:12px}
+ .connection{margin-bottom:12px}
+}
+@media(max-width:850px){header{align-items:flex-start;gap:10px;flex-wrap:wrap}.header-actions{justify-content:flex-start}.quick-grid{max-height:45vh}.summary dl{grid-template-columns:repeat(4,minmax(0,1fr))}}
