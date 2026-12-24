@@ -8,9 +8,11 @@ export function payload(body:string,mode:Mode,ending:Ending):string {
   const lines=body.split(/\r\n|\r|\n/).filter(s=>s.trim()&&!s.trimStart().startsWith('//'));
   return lines.length ? lines.join(endings[ending])+endings[ending] : '';
 }
-const readOnly=/^(?:getver|getstatus|getgps|getio|jrninfo|getval\s+(?:sn|imei|ccid)|getparam\s+\d+|AT\+CCID|ATI|AT\+CGMI|AT\+CGMM|AT\+CGMR)$/i;
+// Manual terminal is deliberately unrestricted. Confirm only recognized destructive
+// or modifying operations; unknown commands are not presumed dangerous.
+const risky=/^(?:(?:(?:[^\s]+\s+){2})?boot\b|cpureset\b|poweroff\b|deleterecords\b|flashtest\b|setparam\b|setp\b|setval\b|setv\b|setdigout\b|(?:AT\+EGMR|AT\+CPIN)\s*=|AT\+(?:CRWP|CDEV)\s*=\s*[wse])/i;
 export function requiresReview(body:string,mode:Mode):boolean {
-  return mode==='raw'||body.split(/\r\n|\r|\n/).filter(s=>s.trim()&&!s.trimStart().startsWith('//')).some(s=>!readOnly.test(s.trim()));
+ return body.split(/[\r\n;]+/).some(line=>{const s=line.trim();return !!s&&(mode==='raw'||!s.startsWith('//'))&&risky.test(s+' ');});
 }
 export function importLegacy(text:string,profile:string,makeId=()=>crypto.randomUUID()):Card[] {
   return text.split(/\r\n|\r|\n/).reduce<string[][]>((acc,line)=>{if(!line.trim()){if(acc.at(-1)?.length)acc.push([]);}else acc.at(-1)!.push(line);return acc;},[[]]).filter(b=>b.length).map(b=>{
@@ -61,6 +63,7 @@ export function parseLine(line:string):{fields:Record<string,string>; reboot?:bo
   if((m=line.match(/^size new:\s*(\d+),\s*curr:\s*(\d+),\s*total:\s*(\d+)\s*$/i)))return {fields:{journalSizeNew:m[1],journalSizeCurrent:m[2],journalSizeTotal:m[3]},group:'journal'};
   if((m=line.match(/^time start:\s*(.+?),\s*new:\s*(.+?),\s*curr:\s*(.+)$/i)))return {fields:{journalTimeStart:m[1],journalTimeNew:m[2],journalTimeCurrent:m[3]},group:'journal'};
   if((m=line.match(/\*\*\* Heap total:\s*(\d+),\s*count:\s*(\d+),\s*max:\s*(\d+),\s*used:\s*(\d+),\s*free:\s*(\d+)/i)))return {fields:{heapTotal:m[1],heapCount:m[2],heapMax:m[3],heapUsed:m[4],heapFree:m[5]},group:'system'};
+  if((m=line.match(/^Current time:\s*(.+)$/i)))return {fields:{deviceTime:m[1]},group:'system'};
   if((m=line.match(/\bMAIN: OS:\s*(.+)$/i)))return {fields:{modemOs:m[1]},group:'system'};
   if((m=line.match(/\bMAIN: main power supply:\s*(.+)$/i)))return {fields:{mainPowerSupply:m[1]},group:'power'};
   if((m=line.match(/\bMAIN: ignition (on|off)\b/i)))return {fields:{ignition:m[1]},group:'power'};
