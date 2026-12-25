@@ -1,12 +1,13 @@
 {
   "name": "device-studio-v2",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build --base=./",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "build": "tsc --noEmit && vite build --base=./ && node scripts/build-offline.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:offline": "node scripts/test-offline.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",

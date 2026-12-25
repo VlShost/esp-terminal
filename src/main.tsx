@@ -9,12 +9,15 @@ import {groupDeviceData,isConfigurationGroup} from './device-data.ts';
 import {ConfigurationReads} from './configuration-reads.ts';
 import {Discovery,SNAPSHOT_COMMANDS,PROBE_COMMAND,supportedModel,type DiscoveryState} from './discovery.ts';
 import {ProfilePanel} from './profile-panel.tsx';
+import {ProvisioningPanel} from './provisioning-panel.tsx';
+import {OfflineStatus} from './offline.tsx';
 import './style.css';
 const key='device-studio.cards.v1';
 function loadCards():Card[]{try{const raw=localStorage.getItem(key);if(!raw)return defaultCards;const cards=validateCards(JSON.parse(raw),true);return localStorage.getItem(key+'.schema')==='3'?cards:upgradeBuiltinCards(cards);}catch{return defaultCards;}}
 function saveFile(name:string,content:string){const u=URL.createObjectURL(new Blob([content],{type:name.endsWith('.json')?'application/json':'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 function App(){
  const [cards,setCards]=useState(loadCards),[query,setQuery]=useState(''),[profile,setProfile]=useState(''),[editing,setEditing]=useState<Card|null>(null);
+ const [provisioning,setProvisioning]=useState(false),[sessionId,setSessionId]=useState(0);
  const [body,setBody]=useState(''),[mode,setMode]=useState<Mode>('block'),[ending,setEnding]=useState<Ending>('CR');
  const [settings,setSettings]=useState<Settings>({baudRate:115200,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
  const [status,setStatus]=useState('Disconnected'),[connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -44,13 +47,13 @@ function App(){
  async function connect(){setError('');const api=browserSerial();if(!api){setError('Web Serial unavailable. Use Chrome or Chromium on localhost or HTTPS.');return;}setBusy(true);try{
    const port=await api.requestPort();frame.current=new LineFramer();configReads.current.reset();discovery.current.start(autoRead,Date.now());syncDiscovery();transcript.current.endSession(new Date().toISOString());refreshLog();setObs({});setStatus('Connecting');
    const current=new SerialSession(receive,reason=>{discovery.current.stop();syncDiscovery();configReads.current.reset();transcript.current.endSession(new Date().toISOString());setConnected(false);setStatus(reason);info(reason);});
-   session.current=current;await current.open(port,settings);setConnected(current.active);setStatus(current.active?'Connected':'Port unavailable');info('Port session started');
+   session.current=current;await current.open(port,settings);setSessionId(v=>v+1);setConnected(current.active);setStatus(current.active?'Connected':'Port unavailable');info('Port session started');
  }catch(e){discovery.current.stop();syncDiscovery();setStatus('Disconnected');setConnected(false);setError(String(e));}finally{setBusy(false);}}
  async function disconnect(){setBusy(true);try{await session.current?.close();}catch(e){setError(String(e));}finally{setBusy(false);}}
  function prepare(c:Card){setBody(c.body);setMode(c.mode);cardsDialog.current?.close();composerRef.current?.focus();}
- async function sendCommand(commandBody:string,commandMode:Mode,options:{automatic?:boolean;ending?:Ending}={}):Promise<boolean>{
+ async function sendCommand(commandBody:string,commandMode:Mode,options:{automatic?:boolean;ending?:Ending;provisioning?:boolean}={}):Promise<boolean>{
    const data=payload(commandBody,commandMode,options.ending??ending);
-   if(!data||!connected||busy||writing.current)return false;
+   if(!data||!connected||busy||writing.current||(provisioning&&!options.provisioning))return false;
    if(requiresReview(commandBody,commandMode)&&!window.confirm('Recognized modifying or disruptive command. Send this payload?\n\n'+JSON.stringify(data)))return false;
    if(!options.automatic)discovery.current.deferManual(Date.now());
    writing.current=true;setBusy(true);setError('');
@@ -61,7 +64,7 @@ function App(){
    finally{refreshLog();writing.current=false;setBusy(false);}
  }
  useEffect(()=>{
-   if(!connected||!autoRead||busy)return;
+   if(!connected||!autoRead||busy||provisioning)return;
    const tick=()=>{
      const next=discovery.current.take(Date.now(),!writing.current&&!!session.current?.active);
      if(!next)return;
@@ -70,9 +73,9 @@ function App(){
      void sendCommand(command,'block',{automatic:true,ending:'CR'}).then(success=>{discovery.current.complete(next.action,next.generation,success);syncDiscovery();});
    };
    tick();const timer=window.setInterval(tick,250);return ()=>window.clearInterval(timer);
- },[connected,autoRead,busy]);
+ },[connected,autoRead,busy,provisioning]);
  async function refreshDevice(){const ok=await sendCommand(SNAPSHOT_COMMANDS,'block',{ending:'CR'});discovery.current.manualSnapshot(ok);syncDiscovery();}
- const send=()=>void sendCommand(body,mode);
+ const send=()=>{if(!provisioning)void sendCommand(body,mode);};
  function newCard(fromComposer=false){setEditing({id:crypto.randomUUID(),title:'',body:fromComposer?body:'',notes:'',profile,mode:fromComposer?mode:'block',quick:fromComposer});}
  function commitCard(){if(!editing?.title.trim())return;const c=editing;setCards(v=>v.some(x=>x.id===c.id)?v.map(x=>x.id===c.id?c:x):[...v,c]);setEditing(null);}
  async function importFile(file:File){try{if(file.size>5_000_000)throw new Error('File exceeds 5 MB');const data=await file.text();const loaded=file.name.toLowerCase().endsWith('.json')?validateCards(JSON.parse(data)):importLegacy(data,profile||'Unclassified');setCards(v=>[...v,...loaded]);info('Imported '+loaded.length+' cards; review compatibility before sending.');}catch(e){setError(String(e));}}
@@ -80,7 +83,7 @@ function App(){
  const preview=payload(body,mode,ending),symbolic=JSON.stringify(preview),sn=obs.sn?.value;
  const profileSuggestion=sn?suggestProfile(sn):null;
  const visibleLogs=detail?(hexMode?logs.chunks:logs.lines):cleanLines(logs.lines,hideEcho);
- const commandAvailable=(c:Card)=>connected&&!busy&&!!payload(c.body,c.mode,ending);
+ const commandAvailable=(c:Card)=>connected&&!busy&&!provisioning&&!!payload(c.body,c.mode,ending);
  const tooltip=(c:Card)=>[c.notes,c.profile,'Command payload:',JSON.stringify(payload(c.body,c.mode,ending))].filter(Boolean).join('\n');
  const allGroups=groupDeviceData(obs);
  const grouped=groupDeviceData(obs,configQuery).filter(g=>isConfigurationGroup(g.id)===(dataTab==='configuration'));
@@ -91,7 +94,7 @@ function App(){
 
  const identityConflict=!!(profileSuggestion&&obs.model&&['R2','R3'].includes(profileSuggestion)&&!obs.model.value.endsWith(' '+profileSuggestion));
  return <div className="app">
- <header><div><h1>Device Studio <small>v0.5</small></h1><p>Serial terminal</p></div><div className="header-actions"><button aria-expanded={portOpen} aria-controls="port-settings" onClick={()=>setPortOpen(v=>!v)}>Port settings <span aria-hidden="true">{portOpen?'▴':'▾'}</span></button><button onClick={showCards}>Command Library</button><button className="device-button" onClick={showConfig}>Device data <span className="count">{Object.keys(obs).length}</span></button><button className="primary" disabled={busy||(!connected&&(!Number.isSafeInteger(settings.baudRate)||settings.baudRate<1))} onClick={connected?disconnect:connect}>{connected?'Disconnect':'Connect port'}</button></div></header>
+ <header><div><h1>Device Studio <small>v0.5.1</small></h1><p>Serial terminal · <OfflineStatus/></p></div><div className="header-actions"><button aria-expanded={portOpen} aria-controls="port-settings" onClick={()=>setPortOpen(v=>!v)}>Port settings <span aria-hidden="true">{portOpen?'▴':'▾'}</span></button><button disabled={provisioning} onClick={showCards}>Command Library</button><button aria-expanded={provisioning} disabled={busy} onClick={()=>setProvisioning(true)}>Initial configuration</button><button className="device-button" disabled={provisioning} onClick={showConfig}>Device data <span className="count">{Object.keys(obs).length}</span></button><button className="primary" disabled={busy||(!connected&&(!Number.isSafeInteger(settings.baudRate)||settings.baudRate<1))} onClick={connected?disconnect:connect}>{connected?'Disconnect':'Connect port'}</button></div></header>
  {portOpen&&<section id="port-settings" className="connection panel">
  <label>Baud<input type="number" min="1" value={settings.baudRate} disabled={connected||busy} onChange={e=>setSettings({...settings,baudRate:Number(e.target.value)})}/></label>
  <label>Data bits<select disabled={connected||busy} value={settings.dataBits} onChange={e=>setSettings({...settings,dataBits:Number(e.target.value) as 7|8})}><option>8</option><option>7</option></select></label>
@@ -106,10 +109,11 @@ function App(){
  <section className="panel terminal"><div className="bar"><h2>Terminal</h2><div className="actions"><label className="check"><input type="checkbox" checked={detail} onChange={e=>setDetail(e.target.checked)}/>Details</label>{detail?<><label className="check"><input type="checkbox" checked={times} onChange={e=>setTimes(e.target.checked)}/>Time</label><label className="check"><input type="checkbox" checked={hexMode} onChange={e=>setHexMode(e.target.checked)}/>Hex</label></>:<label className="check"><input type="checkbox" checked={hideEcho} onChange={e=>setHideEcho(e.target.checked)}/>Hide echo</label>}<label className="check"><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/>Follow</label><button onClick={exportText} title='Readable text log'>Export TXT</button>{detail&&<button onClick={exportRaw} title='Full raw capture'>Raw JSON</button>}<button onClick={()=>{transcript.current.clear();refreshLog();}}>Clear</button></div></div>
  <div className={'log '+(!detail?'clean-log':'')} ref={logRef} role="log" aria-live="off">{visibleLogs.length===0&&<div className="muted">{connected?'Waiting for device output…':'Connect a serial port to receive data.'}</div>}{visibleLogs.map(e=><div key={e.id} className={'entry '+e.direction+(e.partial?' partial':'')}>{detail&&<span>{times?e.at.slice(11,23)+' ':''}{e.direction}{e.txState&&e.txState!=='sent'?' ('+e.txState+')':''}</span>}<pre>{detail&&hexMode&&e.hex!==undefined?e.hex:e.text}</pre></div>)}</div>
  {detail&&<p className="muted note">Text follows line endings; Hex shows wire chunks. Latest 4,000 entries per view.</p>}</section>
+ {provisioning&&<ProvisioningPanel connected={connected} busy={busy} sessionId={sessionId} onSend={text=>sendCommand(text,'block',{ending:'CR',provisioning:true})} onClose={()=>setProvisioning(false)}/>}
  <section className="panel compose"><div className="bar"><h2>Command</h2><div className="actions"><select aria-label="Input mode" value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="block">Command block</option><option value="raw">Raw text (UTF-8)</option></select><select aria-label="Line ending" disabled={mode==='raw'} value={ending} onChange={e=>setEnding(e.target.value as Ending)}>{['CR','LF','CRLF','None'].map(x=><option key={x}>{x}</option>)}</select></div></div>
  <textarea ref={composerRef} aria-label="Command text" rows={5} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();send();}}} placeholder={'getver\ngetio'}/>
  <div className="composer-bottom"><div className="preview"><span>{mode==='block'?'One command per line · ':'Raw UTF-8 · '}{new TextEncoder().encode(preview).length} bytes</span><code>{symbolic}</code></div>
- <div className="actions"><button onClick={()=>newCard(true)}>Save as card</button><button className="primary" disabled={!connected||busy||!preview} onClick={send} title="Ctrl+Enter">Send {mode==='block'&&body.split(/\r\n|\r|\n/).filter(x=>x.trim()&&!x.trimStart().startsWith('//')).length>1?'block':''}</button></div></div>
+ <div className="actions"><button onClick={()=>newCard(true)}>Save as card</button><button className="primary" disabled={!connected||busy||provisioning||!preview} onClick={send} title="Ctrl+Enter">Send {mode==='block'&&body.split(/\r\n|\r|\n/).filter(x=>x.trim()&&!x.trimStart().startsWith('//')).length>1?'block':''}</button></div></div>
 
  </section>
  </div>
@@ -118,9 +122,9 @@ function App(){
  <p className="serial-summary">{settings.baudRate} baud · {settings.dataBits}{settings.parity==='none'?'N':settings.parity==='even'?'E':'O'}{settings.stopBits} · {settings.flowControl==='none'?'No flow control':'Hardware flow control'}</p>
  <div className="summary-body"><div className="device-title"><strong>{obs.model?.value??'Unknown device'}</strong><span>{obs.sn?'SN '+obs.sn.value:'SN —'}{!connected&&Object.keys(obs).length>0?' · last session':''}</span></div>
  <dl>{[['HW','hw'],['SW','sw'],['Link','Link'],['GPRS','GPRS'],['GSM','GSM'],['Roaming','Roaming']].map(([label,k])=><React.Fragment key={k}><dt>{label}</dt><dd title={obs[k]?.source}>{obs[k]?.value??'—'}</dd></React.Fragment>)}</dl></div>
- <div className="auto-read-row"><span className="muted">{connected?({off:'Auto-read off',waiting:'Waiting for tracker…',identified:'Tracker detected',requesting:'Requesting snapshot…',requested:'Snapshot requested',unsupported:'Unsupported model',failed:'Snapshot failed — retry manually'}[discoveryState]):'Port closed'}</span><button disabled={!connected||busy||!supportedModel(obs.model?.value)} onClick={()=>void refreshDevice()} title="flush, getver, getstatus, getgps, getio, jrninfo, tm · CR">Refresh data</button></div>
+ <div className="auto-read-row"><span className="muted">{connected?(provisioning?'Auto-read paused for configuration':({off:'Auto-read off',waiting:'Waiting for tracker…',identified:'Tracker detected',requesting:'Requesting snapshot…',requested:'Snapshot requested',unsupported:'Unsupported model',failed:'Snapshot failed — retry manually'}[discoveryState])):'Port closed'}</span><button disabled={!connected||busy||provisioning||!supportedModel(obs.model?.value)} onClick={()=>void refreshDevice()} title="flush, getver, getstatus, getgps, getio, jrninfo, tm · CR">Refresh data</button></div>
  </section>
- <section className="panel quick-panel"><div className="bar"><h2>Quick commands</h2><button onClick={showCards}>Manage</button></div>
+ <section className="panel quick-panel"><div className="bar"><h2>Quick commands</h2><button disabled={provisioning} onClick={showCards}>Manage</button></div>
  <div className="quick-grid">{cards.filter(c=>c.quick).map(c=><div key={c.id} className="quick-action" title={tooltip(c)}><button disabled={!commandAvailable(c)} onClick={()=>void sendCommand(c.body,c.mode)}>{c.title}</button></div>)}</div>
  {!cards.some(c=>c.quick)&&<p className="muted">Pin commands in the Command Library to show them here.</p>}
  </section>
