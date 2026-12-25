@@ -150,3 +150,33 @@
 @media(min-width:851px) and (min-height:540px){
  .right-workspace.mode-provisioning .provisioning>.bar{position:sticky;top:0;z-index:1;background:#191e26;padding-block:4px}
 }
+
+/* Compact command composer; reserve terminal height and keep settings out of flow. */
+.entry.TX pre,.entry.TX span,.log .entry.TX.partial pre{color:#56ef88}
+.compose{padding:10px}
+.compose-row{display:flex;gap:8px;align-items:flex-end;min-width:0}
+.command-input-wrap{position:relative;flex:1;min-width:0;display:flex}
+.compose .command-input-wrap textarea{display:block;width:100%;height:39px;min-height:39px;max-height:min(26vh,180px);resize:none;overflow:auto;padding:8px 38px 8px 10px;background:#121720}
+.add-card-button{position:absolute;bottom:4px;right:5px;width:30px;height:30px;padding:0;font:22px/1 system-ui,sans-serif;background:transparent;border-color:transparent;color:#aab6c5}
+.send-button,.settings-button{height:39px}
+.settings-button{width:39px;padding:0;font-size:20px;line-height:1}
+.composer-settings-anchor{position:relative}
+.composer-settings{position:absolute;bottom:calc(100% + 9px);right:0;z-index:5;width:min(280px,calc(100vw - 40px));display:grid;gap:10px;box-shadow:0 8px 24px #0009}
+.compose .composer-settings .preview{max-height:100px;overflow:auto}
+.provision-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.provision-modes button[aria-pressed="true"]{background:#263b4f;border-color:#5287b8;color:#e4f1ff}
+.provision-run-meta{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.auto-progress{display:grid;gap:6px}
+.auto-stage{padding:8px 9px;border:1px solid #384352;border-radius:6px;min-width:0}
+.auto-stage-label{display:flex;align-items:center;gap:7px;font-size:12px}
+.auto-stage-label strong{flex:1;min-width:0;font-weight:550}
+.stage-indicator{width:14px;text-align:center;flex-shrink:0;color:#9caaba}
+.stage-state{font-size:11px;color:#93a2b3}
+.auto-stage small{display:block;margin:4px 0 0 21px;color:#aab6c5;overflow-wrap:anywhere}
+.auto-stage.running{border-color:#4489cf;background:#182b3f}
+.auto-stage.running .stage-indicator,.auto-stage.running .stage-state{color:#91c8ff}
+.auto-stage.verified .stage-indicator,.auto-stage.verified .stage-state{color:#8de2b8}
+.auto-stage.error{border-color:#bd6a6a;background:#392629}
+.auto-stage.error .stage-indicator,.auto-stage.error .stage-state{color:#ff9c9c}
+.provisioning progress{width:100%;height:8px;accent-color:#3b8bd8}
+@media(min-width:851px) and (min-height:540px){.compose{padding:10px}}

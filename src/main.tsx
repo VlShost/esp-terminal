@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {defaultCards,upgradeBuiltinCards,hex,importLegacy,LineFramer,mergeObservations,parseLine,payload,validateCards,type Card,type Ending,type Mode,type Observations} from './protocol.ts';
 import {browserSerial,SerialSession,type Settings} from './serial.ts';
@@ -19,6 +19,10 @@ function App(){
  const [cards,setCards]=useState(loadCards),[query,setQuery]=useState(''),[profile,setProfile]=useState(''),[editing,setEditing]=useState<Card|null>(null);
  const [workspaceMode,setWorkspaceMode]=useState<'terminal'|'provisioning'>('terminal'),[sessionId,setSessionId]=useState(0);
  const provisioning=workspaceMode==='provisioning';
+ const provisioningRef=useRef(provisioning);provisioningRef.current=provisioning;
+ const rxListeners=useRef(new Set<(line:string)=>void>()),lastTxAt=useRef(0);
+ const [composerSettings,setComposerSettings]=useState(false),composerSettingsRef=useRef<HTMLDivElement>(null);
+ function subscribeRx(listener:(line:string)=>void){rxListeners.current.add(listener);return ()=>{rxListeners.current.delete(listener);};}
  const [body,setBody]=useState(''),[mode,setMode]=useState<Mode>('block'),[ending,setEnding]=useState<Ending>('CR');
  const [settings,setSettings]=useState<Settings>({baudRate:115200,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
  const [status,setStatus]=useState('Disconnected'),[connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -31,6 +35,8 @@ function App(){
  const syncDiscovery=()=>setDiscoveryState(discovery.current.state);
  const cardsDialog=useRef<HTMLDialogElement>(null),editorDialog=useRef<HTMLDialogElement>(null),composerRef=useRef<HTMLTextAreaElement>(null),writing=useRef(false);
  const showCards=()=>cardsDialog.current?.showModal();
+ useLayoutEffect(()=>{const el=composerRef.current;if(!el)return;const fit=()=>{el.style.height='0px';el.style.height=(el.scrollHeight+2)+'px';};fit();window.addEventListener('resize',fit);return ()=>window.removeEventListener('resize',fit);},[body]);
+ useEffect(()=>{if(!composerSettings)return;const close=(e:PointerEvent)=>{if(!composerSettingsRef.current?.contains(e.target as Node))setComposerSettings(false);};const key=(e:KeyboardEvent)=>{if(e.key==='Escape')setComposerSettings(false);};document.addEventListener('pointerdown',close);document.addEventListener('keydown',key);return ()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',key);};},[composerSettings]);
 
  const refreshLog=()=>setLogs(transcript.current.snapshot());
  function add(direction:'TX'|'INFO',text:string,bytesHex?:string){transcript.current.append(direction,new Date().toISOString(),text,bytesHex);refreshLog();}
@@ -41,24 +47,25 @@ function App(){
  useEffect(()=>{if(auto&&logRef.current)logRef.current.scrollTop=logRef.current.scrollHeight;},[logs,auto,hexMode,detail,hideEcho]);
  useEffect(()=>{const dialog=editorDialog.current;if(editing&&dialog&&!dialog.open)dialog.showModal();else if(!editing&&dialog?.open)dialog.close();},[editing]);
  function receive(bytes:Uint8Array){const at=new Date().toISOString();transcript.current.receive(bytes,at);refreshLog();const lines=frame.current.push(bytes);
+  for(const line of lines)for(const listener of rxListeners.current)listener(line);
   const processed=lines.map(line=>{if(/\*\*\* Terminal power on/i.test(line))configReads.current.reset();if(/^Model:/i.test(line)){const model=parseLine(line).fields.model;if(model){discovery.current.observeIdentity(model);syncDiscovery();}}return {line,configuration:configReads.current.observe(line,at)};});
   if(processed.length)setObs(v=>processed.reduce((state,entry)=>({...mergeObservations(state,entry.line,at),...entry.configuration}),v));
  }
  function info(text:string){add('INFO',text);}
  async function connect(){setError('');const api=browserSerial();if(!api){setError('Web Serial unavailable. Use Chrome or Chromium on localhost or HTTPS.');return;}setBusy(true);try{
    const port=await api.requestPort();frame.current=new LineFramer();configReads.current.reset();discovery.current.start(autoRead,Date.now());syncDiscovery();transcript.current.endSession(new Date().toISOString());refreshLog();setObs({});setStatus('Connecting');
-   const current=new SerialSession(receive,reason=>{discovery.current.stop();syncDiscovery();configReads.current.reset();transcript.current.endSession(new Date().toISOString());setConnected(false);setStatus(reason);info(reason);});
+   const current=new SerialSession(receive,reason=>{for(const listener of rxListeners.current)listener('@@PORT_CLOSED');discovery.current.stop();syncDiscovery();configReads.current.reset();transcript.current.endSession(new Date().toISOString());setConnected(false);setStatus(reason);info(reason);});
    session.current=current;await current.open(port,settings);setSessionId(v=>v+1);setConnected(current.active);setStatus(current.active?'Connected':'Port unavailable');info('Port session started');
  }catch(e){discovery.current.stop();syncDiscovery();setStatus('Disconnected');setConnected(false);setError(String(e));}finally{setBusy(false);}}
  async function disconnect(){setBusy(true);try{await session.current?.close();}catch(e){setError(String(e));}finally{setBusy(false);}}
  function prepare(c:Card){setBody(c.body);setMode(c.mode);cardsDialog.current?.close();composerRef.current?.focus();}
  async function sendCommand(commandBody:string,commandMode:Mode,options:{automatic?:boolean;ending?:Ending;provisioning?:boolean}={}):Promise<boolean>{
    const data=payload(commandBody,commandMode,options.ending??ending);
-   if(!data||!connected||busy||writing.current||(provisioning&&!options.provisioning))return false;
+   if(!data||!connected||busy||writing.current||!session.current?.active||(provisioningRef.current&&!options.provisioning))return false;
    if(!options.automatic)discovery.current.deferManual(Date.now());
    writing.current=true;setBusy(true);setError('');
    const bytes=new TextEncoder().encode(data);
-   const txAt=new Date();const txId=transcript.current.startTx(txAt.toISOString(),data,hex(bytes),commandMode==='block');configReads.current.noteTx(data,txId,txAt.getTime(),commandMode);refreshLog();
+   const txAt=new Date();lastTxAt.current=txAt.getTime();const txId=transcript.current.startTx(txAt.toISOString(),data,hex(bytes),commandMode==='block');configReads.current.noteTx(data,txId,txAt.getTime(),commandMode);refreshLog();
    try{await session.current!.send(bytes);transcript.current.finishTx(txId,true);return true;}
    catch(e){configReads.current.cancel(txId);transcript.current.finishTx(txId,false);setError(String(e));return false;}
    finally{refreshLog();writing.current=false;setBusy(false);}
@@ -76,6 +83,17 @@ function App(){
  },[connected,autoRead,busy,provisioning]);
  async function refreshDevice(){const ok=await sendCommand(SNAPSHOT_COMMANDS,'block',{ending:'CR'});discovery.current.manualSnapshot(ok);syncDiscovery();}
  const send=()=>{if(!provisioning)void sendCommand(body,mode);};
+ async function prepareProvisioning(signal:AbortSignal){
+   // Avoid consuming late replies from the previous discovery/manual batch.
+   const delay=Math.max(0,1500-(Date.now()-lastTxAt.current));
+   if(delay)await new Promise<void>((resolve,reject)=>{
+     if(signal.aborted){reject(new Error('Aborted.'));return;}
+     const abort=()=>{clearTimeout(timer);reject(new Error('Aborted.'));};
+     const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},delay);
+     signal.addEventListener('abort',abort,{once:true});
+   });
+ }
+ function sendProvisioning(text:string){return sendCommand(text,'block',{ending:'CR',provisioning:true});}
  function newCard(fromComposer=false){setEditing({id:crypto.randomUUID(),title:'',body:fromComposer?body:'',notes:'',profile,mode:fromComposer?mode:'block',quick:fromComposer});}
  function commitCard(){if(!editing?.title.trim())return;const c=editing;setCards(v=>v.some(x=>x.id===c.id)?v.map(x=>x.id===c.id?c:x):[...v,c]);setEditing(null);}
  async function importFile(file:File){try{if(file.size>5_000_000)throw new Error('File exceeds 5 MB');const data=await file.text();const loaded=file.name.toLowerCase().endsWith('.json')?validateCards(JSON.parse(data)):importLegacy(data,profile||'Unclassified');setCards(v=>[...v,...loaded]);info('Imported '+loaded.length+' cards; review compatibility before sending.');}catch(e){setError(String(e));}}
@@ -94,7 +112,7 @@ function App(){
 
  const identityConflict=!!(profileSuggestion&&obs.model&&['R2','R3'].includes(profileSuggestion)&&!obs.model.value.endsWith(' '+profileSuggestion));
  return <div className="app">
- <header><div><h1>Device Studio <small>v0.5.3</small></h1><p>Serial terminal · <OfflineStatus/></p></div><div className="header-actions"><button aria-expanded={portOpen} aria-controls="port-settings" onClick={()=>setPortOpen(v=>!v)}>Port settings <span aria-hidden="true">{portOpen?'▴':'▾'}</span></button><button disabled={provisioning} onClick={showCards}>Command Library</button><button aria-pressed={provisioning} disabled={busy||provisioning} onClick={()=>setWorkspaceMode('provisioning')}>Initial configuration</button><button className="device-button" disabled={provisioning} onClick={showConfig}>Device data <span className="count">{Object.keys(obs).length}</span></button><button className="primary" disabled={busy||(!connected&&(!Number.isSafeInteger(settings.baudRate)||settings.baudRate<1))} onClick={connected?disconnect:connect}>{connected?'Disconnect':'Connect port'}</button></div></header>
+ <header><div><h1>Device Studio <small>v0.6.0</small></h1><p>Serial terminal · <OfflineStatus/></p></div><div className="header-actions"><button aria-expanded={portOpen} aria-controls="port-settings" onClick={()=>setPortOpen(v=>!v)}>Port settings <span aria-hidden="true">{portOpen?'▴':'▾'}</span></button><button disabled={provisioning} onClick={showCards}>Command Library</button><button aria-pressed={provisioning} disabled={busy||provisioning} onClick={()=>setWorkspaceMode('provisioning')}>Initial configuration</button><button className="device-button" disabled={provisioning} onClick={showConfig}>Device data <span className="count">{Object.keys(obs).length}</span></button><button className="primary" disabled={busy||(!connected&&(!Number.isSafeInteger(settings.baudRate)||settings.baudRate<1))} onClick={connected?disconnect:connect}>{connected?'Disconnect':'Connect port'}</button></div></header>
  {portOpen&&<section id="port-settings" className="connection panel">
  <label>Baud<input type="number" min="1" value={settings.baudRate} disabled={connected||busy} onChange={e=>setSettings({...settings,baudRate:Number(e.target.value)})}/></label>
  <label>Data bits<select disabled={connected||busy} value={settings.dataBits} onChange={e=>setSettings({...settings,dataBits:Number(e.target.value) as 7|8})}><option>8</option><option>7</option></select></label>
@@ -109,15 +127,17 @@ function App(){
  <section className="panel terminal"><div className="bar"><h2>Terminal</h2><div className="actions"><label className="check"><input type="checkbox" checked={detail} onChange={e=>setDetail(e.target.checked)}/>Details</label>{detail?<><label className="check"><input type="checkbox" checked={times} onChange={e=>setTimes(e.target.checked)}/>Time</label><label className="check"><input type="checkbox" checked={hexMode} onChange={e=>setHexMode(e.target.checked)}/>Hex</label></>:<label className="check"><input type="checkbox" checked={hideEcho} onChange={e=>setHideEcho(e.target.checked)}/>Hide echo</label>}<label className="check"><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/>Follow</label><button onClick={exportText} title='Readable text log'>Export TXT</button>{detail&&<button onClick={exportRaw} title='Full raw capture'>Raw JSON</button>}<button onClick={()=>{transcript.current.clear();refreshLog();}}>Clear</button></div></div>
  <div className={'log '+(!detail?'clean-log':'')} ref={logRef} role="log" aria-live="off">{visibleLogs.length===0&&<div className="muted">{connected?'Waiting for device output…':'Connect a serial port to receive data.'}</div>}{visibleLogs.map(e=><div key={e.id} className={'entry '+e.direction+(e.partial?' partial':'')}>{detail&&<span>{times?e.at.slice(11,23)+' ':''}{e.direction}{e.txState&&e.txState!=='sent'?' ('+e.txState+')':''}</span>}<pre>{detail&&hexMode&&e.hex!==undefined?e.hex:e.text}</pre></div>)}</div>
  {detail&&<p className="muted note">Text follows line endings; Hex shows wire chunks. Latest 4,000 entries per view.</p>}</section>
- <section className="panel compose"><div className="bar"><h2>Command</h2><div className="actions"><select aria-label="Input mode" value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="block">Command block</option><option value="raw">Raw text (UTF-8)</option></select><select aria-label="Line ending" disabled={mode==='raw'} value={ending} onChange={e=>setEnding(e.target.value as Ending)}>{['CR','LF','CRLF','None'].map(x=><option key={x}>{x}</option>)}</select></div></div>
- <textarea ref={composerRef} aria-label="Command text" rows={5} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();send();}}} placeholder={'getver\ngetio'}/>
- <div className="composer-bottom"><div className="preview"><span>{mode==='block'?'One command per line · ':'Raw UTF-8 · '}{new TextEncoder().encode(preview).length} bytes</span><code>{symbolic}</code></div>
- <div className="actions"><button onClick={()=>newCard(true)}>Save as card</button><button className="primary" disabled={!connected||busy||provisioning||!preview} onClick={send} title="Ctrl+Enter">Send {mode==='block'&&body.split(/\r\n|\r|\n/).filter(x=>x.trim()&&!x.trimStart().startsWith('//')).length>1?'block':''}</button></div></div>
-
+ <section className="panel compose" aria-label="Command composer">
+ <div className="compose-row">
+ <div className="command-input-wrap"><textarea ref={composerRef} aria-label="Command text" rows={1} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();send();}}} placeholder="Enter command…" spellCheck={false}/><button className="add-card-button" title="Save as command card" aria-label="Save as command card" onClick={()=>newCard(true)} disabled={provisioning}>+</button></div>
+ <button className="primary send-button" disabled={!connected||busy||provisioning||!preview} onClick={send} title="Ctrl+Enter">Send</button>
+ <div className="composer-settings-anchor" ref={composerSettingsRef}><button className="settings-button" aria-label="Command settings" title="Command settings" aria-expanded={composerSettings} onClick={()=>setComposerSettings(v=>!v)}>⚙</button>
+ {composerSettings&&<div className="composer-settings panel"><h2>Command settings</h2><label>Input mode<select aria-label="Input mode" value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="block">Command block</option><option value="raw">Raw text (UTF-8)</option></select></label><label>Line ending<select aria-label="Line ending" disabled={mode==='raw'} value={ending} onChange={e=>setEnding(e.target.value as Ending)}>{['CR','LF','CRLF','None'].map(x=><option key={x}>{x}</option>)}</select></label><div className="preview"><span>{mode==='block'?'One command per line · ':'Raw UTF-8 · '}{new TextEncoder().encode(preview).length} bytes</span><code>{symbolic}</code></div></div>}
+ </div></div>
  </section>
  </div>
  <aside className={'right right-workspace mode-'+workspaceMode} aria-label={provisioning?'Initial configuration workspace':'Device workspace'}>
- {provisioning?<ProvisioningPanel connected={connected} busy={busy} sessionId={sessionId} onSend={text=>sendCommand(text,'block',{ending:'CR',provisioning:true})} onClose={()=>setWorkspaceMode('terminal')}/>:<>
+ {provisioning?<ProvisioningPanel connected={connected} busy={busy} sessionId={sessionId} onSend={sendProvisioning} onSubscribe={subscribeRx} onPrepare={prepareProvisioning} onClose={()=>setWorkspaceMode('terminal')}/>:<>
  <section className="panel summary"><div className="bar"><h2>Device & connection</h2><span className={'status '+(connected?'online':'')}>{status}</span></div>
  <p className="serial-summary">{settings.baudRate} baud · {settings.dataBits}{settings.parity==='none'?'N':settings.parity==='even'?'E':'O'}{settings.stopBits} · {settings.flowControl==='none'?'No flow control':'Hardware flow control'}</p>
  <div className="summary-body"><div className="device-title"><strong>{obs.model?.value??'Unknown device'}</strong><span>{obs.sn?'SN '+obs.sn.value:'SN —'}{!connected&&Object.keys(obs).length>0?' · last session':''}</span></div>
