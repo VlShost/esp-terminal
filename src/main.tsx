@@ -17,7 +17,8 @@ function loadCards():Card[]{try{const raw=localStorage.getItem(key);if(!raw)retu
 function saveFile(name:string,content:string){const u=URL.createObjectURL(new Blob([content],{type:name.endsWith('.json')?'application/json':'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 function App(){
  const [cards,setCards]=useState(loadCards),[query,setQuery]=useState(''),[profile,setProfile]=useState(''),[editing,setEditing]=useState<Card|null>(null);
- const [provisioning,setProvisioning]=useState(false),[sessionId,setSessionId]=useState(0);
+ const [workspaceMode,setWorkspaceMode]=useState<'terminal'|'provisioning'>('terminal'),[sessionId,setSessionId]=useState(0);
+ const provisioning=workspaceMode==='provisioning';
  const [body,setBody]=useState(''),[mode,setMode]=useState<Mode>('block'),[ending,setEnding]=useState<Ending>('CR');
  const [settings,setSettings]=useState<Settings>({baudRate:115200,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
  const [status,setStatus]=useState('Disconnected'),[connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -94,7 +95,7 @@ function App(){
 
  const identityConflict=!!(profileSuggestion&&obs.model&&['R2','R3'].includes(profileSuggestion)&&!obs.model.value.endsWith(' '+profileSuggestion));
  return <div className="app">
- <header><div><h1>Device Studio <small>v0.5.1</small></h1><p>Serial terminal · <OfflineStatus/></p></div><div className="header-actions"><button aria-expanded={portOpen} aria-controls="port-settings" onClick={()=>setPortOpen(v=>!v)}>Port settings <span aria-hidden="true">{portOpen?'▴':'▾'}</span></button><button disabled={provisioning} onClick={showCards}>Command Library</button><button aria-expanded={provisioning} disabled={busy} onClick={()=>setProvisioning(true)}>Initial configuration</button><button className="device-button" disabled={provisioning} onClick={showConfig}>Device data <span className="count">{Object.keys(obs).length}</span></button><button className="primary" disabled={busy||(!connected&&(!Number.isSafeInteger(settings.baudRate)||settings.baudRate<1))} onClick={connected?disconnect:connect}>{connected?'Disconnect':'Connect port'}</button></div></header>
+ <header><div><h1>Device Studio <small>v0.5.2</small></h1><p>Serial terminal · <OfflineStatus/></p></div><div className="header-actions"><button aria-expanded={portOpen} aria-controls="port-settings" onClick={()=>setPortOpen(v=>!v)}>Port settings <span aria-hidden="true">{portOpen?'▴':'▾'}</span></button><button disabled={provisioning} onClick={showCards}>Command Library</button><button aria-pressed={provisioning} disabled={busy||provisioning} onClick={()=>setWorkspaceMode('provisioning')}>Initial configuration</button><button className="device-button" disabled={provisioning} onClick={showConfig}>Device data <span className="count">{Object.keys(obs).length}</span></button><button className="primary" disabled={busy||(!connected&&(!Number.isSafeInteger(settings.baudRate)||settings.baudRate<1))} onClick={connected?disconnect:connect}>{connected?'Disconnect':'Connect port'}</button></div></header>
  {portOpen&&<section id="port-settings" className="connection panel">
  <label>Baud<input type="number" min="1" value={settings.baudRate} disabled={connected||busy} onChange={e=>setSettings({...settings,baudRate:Number(e.target.value)})}/></label>
  <label>Data bits<select disabled={connected||busy} value={settings.dataBits} onChange={e=>setSettings({...settings,dataBits:Number(e.target.value) as 7|8})}><option>8</option><option>7</option></select></label>
@@ -109,7 +110,6 @@ function App(){
  <section className="panel terminal"><div className="bar"><h2>Terminal</h2><div className="actions"><label className="check"><input type="checkbox" checked={detail} onChange={e=>setDetail(e.target.checked)}/>Details</label>{detail?<><label className="check"><input type="checkbox" checked={times} onChange={e=>setTimes(e.target.checked)}/>Time</label><label className="check"><input type="checkbox" checked={hexMode} onChange={e=>setHexMode(e.target.checked)}/>Hex</label></>:<label className="check"><input type="checkbox" checked={hideEcho} onChange={e=>setHideEcho(e.target.checked)}/>Hide echo</label>}<label className="check"><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/>Follow</label><button onClick={exportText} title='Readable text log'>Export TXT</button>{detail&&<button onClick={exportRaw} title='Full raw capture'>Raw JSON</button>}<button onClick={()=>{transcript.current.clear();refreshLog();}}>Clear</button></div></div>
  <div className={'log '+(!detail?'clean-log':'')} ref={logRef} role="log" aria-live="off">{visibleLogs.length===0&&<div className="muted">{connected?'Waiting for device output…':'Connect a serial port to receive data.'}</div>}{visibleLogs.map(e=><div key={e.id} className={'entry '+e.direction+(e.partial?' partial':'')}>{detail&&<span>{times?e.at.slice(11,23)+' ':''}{e.direction}{e.txState&&e.txState!=='sent'?' ('+e.txState+')':''}</span>}<pre>{detail&&hexMode&&e.hex!==undefined?e.hex:e.text}</pre></div>)}</div>
  {detail&&<p className="muted note">Text follows line endings; Hex shows wire chunks. Latest 4,000 entries per view.</p>}</section>
- {provisioning&&<ProvisioningPanel connected={connected} busy={busy} sessionId={sessionId} onSend={text=>sendCommand(text,'block',{ending:'CR',provisioning:true})} onClose={()=>setProvisioning(false)}/>}
  <section className="panel compose"><div className="bar"><h2>Command</h2><div className="actions"><select aria-label="Input mode" value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="block">Command block</option><option value="raw">Raw text (UTF-8)</option></select><select aria-label="Line ending" disabled={mode==='raw'} value={ending} onChange={e=>setEnding(e.target.value as Ending)}>{['CR','LF','CRLF','None'].map(x=><option key={x}>{x}</option>)}</select></div></div>
  <textarea ref={composerRef} aria-label="Command text" rows={5} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();send();}}} placeholder={'getver\ngetio'}/>
  <div className="composer-bottom"><div className="preview"><span>{mode==='block'?'One command per line · ':'Raw UTF-8 · '}{new TextEncoder().encode(preview).length} bytes</span><code>{symbolic}</code></div>
@@ -117,7 +117,8 @@ function App(){
 
  </section>
  </div>
- <aside className="right">
+ <aside className={'right right-workspace mode-'+workspaceMode} aria-label={provisioning?'Initial configuration workspace':'Device workspace'}>
+ {provisioning?<ProvisioningPanel connected={connected} busy={busy} sessionId={sessionId} onSend={text=>sendCommand(text,'block',{ending:'CR',provisioning:true})} onClose={()=>setWorkspaceMode('terminal')}/>:<>
  <section className="panel summary"><div className="bar"><h2>Device & connection</h2><span className={'status '+(connected?'online':'')}>{status}</span></div>
  <p className="serial-summary">{settings.baudRate} baud · {settings.dataBits}{settings.parity==='none'?'N':settings.parity==='even'?'E':'O'}{settings.stopBits} · {settings.flowControl==='none'?'No flow control':'Hardware flow control'}</p>
  <div className="summary-body"><div className="device-title"><strong>{obs.model?.value??'Unknown device'}</strong><span>{obs.sn?'SN '+obs.sn.value:'SN —'}{!connected&&Object.keys(obs).length>0?' · last session':''}</span></div>
@@ -128,6 +129,7 @@ function App(){
  <div className="quick-grid">{cards.filter(c=>c.quick).map(c=><div key={c.id} className="quick-action" title={tooltip(c)}><button disabled={!commandAvailable(c)} onClick={()=>void sendCommand(c.body,c.mode)}>{c.title}</button></div>)}</div>
  {!cards.some(c=>c.quick)&&<p className="muted">Pin commands in the Command Library to show them here.</p>}
  </section>
+ </>}
  </aside>
  </main>
  <dialog ref={cardsDialog} className="device-dialog cards-dialog" onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close();}}>

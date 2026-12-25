@@ -130,3 +130,23 @@
 .provision-progress .reviewed{color:#86efac;border-color:#3a7654}
 .provision-payload{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto;margin:0;padding:12px;border:1px solid #384352;border-radius:6px;background:#101721}
 .offline-link{color:inherit;text-decoration:underline}
+
+/* Right workspace modes are independent of the terminal/composer layout. */
+.right-workspace.mode-provisioning .provisioning{align-content:start;min-width:0}
+.right-workspace.mode-provisioning .provisioning>.bar{margin:0}
+.right-workspace.mode-provisioning .provision-fields{grid-template-columns:minmax(0,1fr)}
+.right-workspace.mode-provisioning .provisioning .check{white-space:normal;align-items:flex-start}
+.right-workspace.mode-provisioning .provisioning .check input{flex-shrink:0}
+.right-workspace.mode-provisioning .provisioning button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.right-workspace.mode-provisioning .template-editor{min-width:0}
+.right-workspace.mode-provisioning .template-editor textarea{display:block;min-height:120px;margin-bottom:8px}
+.right-workspace.mode-provisioning .provision-progress{min-width:0}
+@media(min-width:851px) and (min-height:540px){
+ .left{overflow:auto}
+ .right-workspace.mode-provisioning{overflow-y:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+ .right-workspace.mode-provisioning .provisioning{flex:0 0 auto}
+}
+.header-actions button[aria-pressed="true"]{opacity:1;background:#263b4f;border-color:#5287b8;color:#e4f1ff;cursor:default}
+@media(min-width:851px) and (min-height:540px){
+ .right-workspace.mode-provisioning .provisioning>.bar{position:sticky;top:0;z-index:1;background:#191e26;padding-block:4px}
+}

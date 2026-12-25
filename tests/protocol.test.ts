@@ -18,3 +18,13 @@ test('built-in migration retains custom titles and adds a deliberate read-only b
  assert.equal(upgraded[1].title,'My network action');
  const block=upgraded.find(c=>c.id==='builtin-diagnostics')!;assert.equal(payload(block.body,block.mode,'CR'),'getver\rgetstatus\rgetio\rgetgps\r');assert.equal(requiresReview(block.body,block.mode),false);
 });
+
+test('explicit valid IMEI assignment is exempt from popup, not unrelated writes',()=>{
+ const imei='at+egmr=1,7,"123456789012345"';
+ assert.equal(requiresReview(imei,'block'),false);
+ assert.equal(requiresReview('AT+EGMR = 1, 7, "123456789012345"\r','raw'),false);
+ assert.equal(requiresReview(imei+'\ncpureset','block'),true);
+ assert.equal(requiresReview(imei+';deleterecords','raw'),true);
+ assert.equal(requiresReview('at+egmr=1,7,"123"','block'),true);
+ assert.equal(requiresReview('at+egmr=1,8,"123456789012345"','block'),true);
+});

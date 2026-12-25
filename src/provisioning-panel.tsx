@@ -5,8 +5,8 @@ function load(){try{return validateTemplate(localStorage.getItem(KEY)??DEFAULT_T
 export function ProvisioningPanel({connected,busy,sessionId,onSend,onClose}:{connected:boolean;busy:boolean;sessionId:number;onSend:(body:string)=>Promise<boolean>;onClose:()=>void}){
  const [template,setTemplate]=useState(load),[imei,setImei]=useState(''),[sn,setSn]=useState(''),[port,setPort]=useState('');
  const [plan,setPlan]=useState<ProvisioningStep[]|null>(null),[step,setStep]=useState(0),[sent,setSent]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState(''),[confirmed,setConfirmed]=useState(false);
- const generation=useRef(0),session=useRef(sessionId);
- useEffect(()=>{if(session.current!==sessionId||!connected){session.current=sessionId;generation.current++;setPlan(null);setStep(0);setSent(false);setConfirmed(false);setPending(false);setImei('');setSn('');setPort('');setMessage('Connection changed. Start a fresh workflow for the connected tracker.');}},[sessionId,connected]);
+ const generation=useRef(0),session=useRef(sessionId),wasConnected=useRef(connected);
+ useEffect(()=>{if(session.current!==sessionId||(wasConnected.current&&!connected)){session.current=sessionId;generation.current++;setPlan(null);setStep(0);setSent(false);setConfirmed(false);setPending(false);setImei('');setSn('');setPort('');setMessage(connected?'Connected. Enter the identifiers for this tracker.':'Connection changed. Start a fresh workflow for the connected tracker.');}wasConnected.current=connected;},[sessionId,connected]);
  const current=plan?.[step],complete=!!plan&&step===plan.length;
  function reset(){generation.current++;setPlan(null);setStep(0);setSent(false);setConfirmed(false);setMessage('');setImei('');setSn('');setPort('');}
  function save(){try{const valid=validateTemplate(template);localStorage.setItem(KEY,valid);setTemplate(valid);setMessage('Template saved in this browser.');}catch(e){setMessage(String(e));}}
