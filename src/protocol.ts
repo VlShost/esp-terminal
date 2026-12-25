@@ -8,15 +8,6 @@ export function payload(body:string,mode:Mode,ending:Ending):string {
   const lines=body.split(/\r\n|\r|\n/).filter(s=>s.trim()&&!s.trimStart().startsWith('//'));
   return lines.length ? lines.join(endings[ending])+endings[ending] : '';
 }
-// Manual terminal is deliberately unrestricted. Confirm only recognized destructive
-// or modifying operations; unknown commands are not presumed dangerous.
-const risky=/^(?:(?:(?:[^\s]+\s+){2})?boot\b|cpureset\b|poweroff\b|deleterecords\b|flashtest\b|setparam\b|setp\b|setval\b|setv\b|setdigout\b|(?:AT\+EGMR|AT\+CPIN)\s*=|AT\+(?:CRWP|CDEV)\s*=\s*[wse])/i;
-// A deliberate, syntactically valid IMEI assignment does not need an extra modal.
-// Other EGMR writes and other modifying/destructive commands still do.
-const explicitImeiAssignment=/^AT\+EGMR\s*=\s*1\s*,\s*7\s*,\s*"\d{15}"$/i;
-export function requiresReview(body:string,mode:Mode):boolean {
- return body.split(/[\r\n;]+/).some(line=>{const s=line.trim();return !!s&&(mode==='raw'||!s.startsWith('//'))&&!explicitImeiAssignment.test(s)&&risky.test(s+' ');});
-}
 export function importLegacy(text:string,profile:string,makeId=()=>crypto.randomUUID()):Card[] {
   return text.split(/\r\n|\r|\n/).reduce<string[][]>((acc,line)=>{if(!line.trim()){if(acc.at(-1)?.length)acc.push([]);}else acc.at(-1)!.push(line);return acc;},[[]]).filter(b=>b.length).map(b=>{
     const commands=b.filter(s=>!s.trimStart().startsWith('//'));

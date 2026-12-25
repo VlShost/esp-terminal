@@ -15,7 +15,7 @@ export function ProfilePanel({obs,connected,busy,onRead}:{obs:Observations;conne
  function save(){
   try{const validated=validateProfiles([draft])[0];if(profiles.length>=200&&!profiles.some(x=>x.id===validated.id))throw new Error('Maximum 200 profiles.');setProfiles(p=>p.some(x=>x.id===validated.id)?p.map(x=>x.id===validated.id?validated:x):[...p,validated]);setSelected(validated.id);setDraft(validated);setNotice('Profile saved locally. No device settings were changed.');}catch(e){setNotice(String(e));}
  }
- function remove(){if(!selected||!window.confirm('Delete this saved profile?'))return;setProfiles(p=>p.filter(x=>x.id!==selected));choose('');}
+ function remove(){if(!selected)return;setProfiles(p=>p.filter(x=>x.id!==selected));choose('');}
  function exportProfiles(){const url=URL.createObjectURL(new Blob([JSON.stringify(profiles,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='configuration-profiles.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  async function importProfiles(file:File){try{if(file.size>1e6)throw new Error('File exceeds 1 MB');const incoming=validateProfiles(JSON.parse(await file.text())).map(p=>({...p,id:crypto.randomUUID()}));if(profiles.length+incoming.length>200)throw new Error('Maximum 200 profiles. Import not applied.');setProfiles(p=>[...p,...incoming]);setNotice('Validated profiles imported locally.');}catch(e){setNotice(String(e));}}
  return <div className="profiles-workspace">
